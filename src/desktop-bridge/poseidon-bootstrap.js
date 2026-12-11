@@ -588,7 +588,7 @@
     _doClose() {
       var self = this;
       this._chain = this._chain
-        .then(function () { return invoke('gateway_ws_close_id', { id: self._id }); })
+        .then(function () { return invoke('gateway_ws_close', { id: self._id }); })
         .catch(function () { /* fall through to the timer */ });
       // Rust reports the close; if that never arrives, finish locally.
       setTimeout(function () {
@@ -608,6 +608,7 @@
         throw new TypeError("Failed to construct 'WebSocket': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
       }
       if (isGatewayUrl(url)) return new PoseidonWebSocket(url, protocols);
+      try { if (String(url).indexOf('/api/ws') >= 0) console.warn('[Poseidon] native WebSocket fallback', String(url).slice(0, 100)); } catch (e0) {}
       if (isLoopbackUrl(url)) trace('WS-NATIVE', redact(urlNoQuery(url)));
       return protocols === undefined ? new NativeWebSocket(url) : new NativeWebSocket(url, protocols);
     };

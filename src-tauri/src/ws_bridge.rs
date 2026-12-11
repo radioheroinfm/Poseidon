@@ -379,10 +379,12 @@ impl WsBridge {
     }
 
     // Legacy single-session helpers used by the placeholder smoke buttons.
+    #[allow(dead_code)]
     pub fn send_text(&self, text: String) -> Result<(), String> {
         self.send_to(LEGACY_ID, text)
     }
 
+    #[allow(dead_code)]
     pub fn close(&self) -> Result<WsStatus, String> {
         self.close_id(LEGACY_ID)
     }

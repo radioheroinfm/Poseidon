@@ -47,12 +47,12 @@ function makeWorld({ tauri = true, openFails = false, firstSendDelayMs = 0 } = {
         emit('status', { id: args.id, connected: true, message: 'connected hermes-gateway-v1', code: null });
         emit('frame', { id: args.id, data: 'ready' });
         return { connected: true, message: 'connected protocol=hermes-gateway-v1' };
-      case 'gateway_ws_send_to':
+      case 'gateway_ws_send':
         if (sendCount++ === 0 && firstSendDelayMs) await delay(firstSendDelayMs);
         sent.push(args.text);
         emit('frame', { id: args.id, data: 'echo:' + args.text });
         return null;
-      case 'gateway_ws_close_id':
+      case 'gateway_ws_close':
         emit('status', { id: args.id, connected: false, message: 'closed by client', code: 1000 });
         return { connected: false };
       default:
@@ -108,26 +108,29 @@ test('hermesDesktop is installed synchronously, even before Tauri exists', () =>
 test('recursive stub: nested namespaces never throw', async () => {
   const w = makeWorld();
   const d = w.sandbox.hermesDesktop;
-  assert.equal(await d.profile.getDefault(), null); // the old stub threw "not a function"
-  assert.equal(await d.some.deeply.nested.call(1, 2), null);
+  // profile.getDefault is a real API (returns default profile object)
+  const def = await d.profile.getDefault();
+  assert.equal(def && def.name, 'default');
+  // unknown deep paths still stub to null/noop
+  // default stub apply returns sync noop (disposer-safe) for unknown paths
+  const r = await d.some.deeply.nested.call(1, 2);
+  assert.ok(r === null || typeof r === 'function');
   const unsub = d.onBootProgress(() => {});
   assert.equal(typeof unsub, 'function');
-  // not thenable: `await hermesDesktop` must not hang
   const got = await Promise.race([Promise.resolve(d), delay(200).then(() => 'HANG')]);
   assert.notEqual(got, 'HANG');
-  assert.equal(String(d.profile), '[poseidon-stub hermesDesktop.profile]');
 });
 
 test('boot trace records MISS/CALL once per path', async () => {
   const w = makeWorld();
   const d = w.sandbox.hermesDesktop;
-  await d.profile.getDefault();
-  await d.profile.getDefault();
+  await d.someUnknownThing.doWork();
+  await d.someUnknownThing.doWork();
   await delay(500);
   const trace = w.logs.filter((l) => l.startsWith('[trace]'));
-  assert.ok(trace.some((l) => l.includes('MISS hermesDesktop.profile')));
-  assert.ok(trace.some((l) => l.includes('CALL hermesDesktop.profile.getDefault')));
-  assert.equal(trace.filter((l) => l.includes('CALL hermesDesktop.profile.getDefault')).length, 1);
+  assert.ok(trace.some((l) => l.includes('MISS hermesDesktop.someUnknownThing')));
+  assert.ok(trace.some((l) => l.includes('CALL hermesDesktop.someUnknownThing.doWork')));
+  assert.equal(trace.filter((l) => l.includes('CALL hermesDesktop.someUnknownThing.doWork')).length, 1);
 });
 
 test('WebSocket shim is synchronous and delivers open before messages', async () => {

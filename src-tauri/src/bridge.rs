@@ -697,9 +697,12 @@ pub struct HermesApiRequest {
     pub path: String,
     pub method: Option<String>,
     pub body: Option<serde_json::Value>,
+    #[allow(dead_code)]
     pub connection_id: Option<String>,
     pub profile: Option<String>,
+    #[allow(dead_code)]
     pub priority: Option<String>,
+    #[allow(dead_code)]
     pub timeout_ms: Option<u64>,
 }
 

@@ -103,6 +103,7 @@ impl ConnectionState {
     }
 
     #[allow(dead_code)]
+    #[allow(dead_code)]
     pub fn get_last(&self) -> ConnectionInfo {
         self.last.lock().map(|g| g.clone()).unwrap_or_default()
     }
@@ -134,6 +135,7 @@ impl ConnectionState {
     }
 
     /// Return cached ready connection if any (skip re-ensure).
+    #[allow(dead_code)]
     pub fn ready_cached(&self) -> Option<ConnectionInfo> {
         self.last.lock().ok().and_then(|g| {
             if g.state == "ready" && g.api_origin.is_some() {
