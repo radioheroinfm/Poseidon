@@ -471,11 +471,26 @@
       this._chain = Promise.resolve();
       var list = protocols == null ? [] : (typeof protocols === 'string' ? [protocols] : Array.prototype.slice.call(protocols));
       this._protos = list.map(String);
+      // If caller passed ticket only in the query string, promote to subprotocol (native dial)
+      try {
+        var pu = new URL(this.url, window.location.href);
+        var ticket = pu.searchParams.get('ticket');
+        if (ticket) {
+          if (this._protos.indexOf('hermes-gateway-v1') < 0) this._protos.unshift('hermes-gateway-v1');
+          var tp = 'hermes-gateway-ticket.' + ticket;
+          if (!this._protos.some(function (p) { return p.indexOf('hermes-gateway-ticket.') === 0; })) {
+            this._protos.push(tp);
+          }
+          pu.searchParams.delete('ticket');
+          this.url = pu.toString();
+        }
+      } catch (eNorm) { /* ignore */ }
       sessions[this._id] = this;
       trace('WS-SHIM', 'open ' + redact(this.url));
       var self = this;
       ensureListeners()
         .then(function () {
+          console.log('[Poseidon] dial', self._id, self.url.slice(0, 80), self._protos.map(function(p){return p.slice(0,24)}));
           return invoke('gateway_ws_open', { id: self._id, url: self.url, protocols: self._protos });
         })
         .then(function (st) {
@@ -555,7 +570,7 @@
       var self = this;
       // serialize IPC calls: async Tauri commands may otherwise run out of order
       this._chain = this._chain
-        .then(function () { return invoke('gateway_ws_send_to', { id: self._id, text: text }); })
+        .then(function () { return invoke('gateway_ws_send', { id: self._id, text: text }); })
         .catch(function (err) {
           plog('[ws-shim] send failed: ' + (err && err.message ? err.message : err));
           self._emit('error', mkEvent('error', {}));

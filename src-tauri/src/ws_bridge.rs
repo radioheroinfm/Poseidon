@@ -185,6 +185,35 @@ pub fn validate_dial(
     })
 }
 
+
+/// If the URL still carries `ticket=`, move it into subprotocols (Hermes native dial).
+/// Some callers pass the full minted URL without going through openGatewaySocket.
+pub fn normalize_dial(url: &str, protocols: &[String]) -> (String, Vec<String>) {
+    let mut protos = protocols.to_vec();
+    let mut dial_url = url.to_string();
+    if let Ok((without, ticket)) = parse_ticket_url(url) {
+        dial_url = without;
+        let ticket_proto = format!("{}{}", SUBPROTOCOL_TICKET_PREFIX, ticket);
+        if !protos.iter().any(|p| p.starts_with(SUBPROTOCOL_TICKET_PREFIX)) {
+            protos.push(ticket_proto);
+        }
+        if !protos.iter().any(|p| p == SUBPROTOCOL_V1) {
+            protos.insert(0, SUBPROTOCOL_V1.to_string());
+        }
+    } else if protos.is_empty() {
+        // leave empty — validate_dial will reject
+    } else if !protos.iter().any(|p| p == SUBPROTOCOL_V1)
+        && protos.iter().any(|p| p.starts_with(SUBPROTOCOL_TICKET_PREFIX))
+    {
+        protos.insert(0, SUBPROTOCOL_V1.to_string());
+    }
+    // Cap at 2 protocols (v1 + ticket)
+    if protos.len() > 2 {
+        protos.truncate(2);
+    }
+    (dial_url, protos)
+}
+
 /// Split a minted URL into (dial url without ticket, ticket).
 pub fn parse_ticket_url(full: &str) -> Result<(String, String), String> {
     let ticket_key = "ticket=";
@@ -260,7 +289,8 @@ impl WsBridge {
         protocols: &[String],
     ) -> Result<WsStatus, String> {
         let allowed = self.inner.lock().map_err(|e| e.to_string())?.allowed_port;
-        let v = validate_dial(url, protocols, allowed)?;
+        let (dial_url, protos) = normalize_dial(url, protocols);
+        let v = validate_dial(&dial_url, &protos, allowed)?;
 
         // Same id again: replace the old session.
         let _ = self.close_id(id);

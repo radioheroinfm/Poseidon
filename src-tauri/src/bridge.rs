@@ -446,7 +446,21 @@ pub async fn get_connection(
                         profile_id,
                         profile: Some("default".into()),
                         connection_id: Some("local".into()),
-                        ws_url: None,
+                        ws_url: {
+                            // Renderer may dial connection.wsUrl directly (Electron parity)
+                            match crate::local_gateway::mint_local_ws_url() {
+                                Ok(u) => {
+                                    if let Some(port) = crate::ws_bridge::ws_url_port(&u) {
+                                        bridge.allow_port(port);
+                                    }
+                                    Some(u)
+                                }
+                                Err(e) => {
+                                    log::warn!("get_connection mint wsUrl: {}", e);
+                                    None
+                                }
+                            }
+                        },
                         code_sha,
                         supervisor,
                         auth_mode: Some("native".into()),
