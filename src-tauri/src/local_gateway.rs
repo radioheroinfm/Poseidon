@@ -74,6 +74,74 @@ fn find_hermes_bin() -> PathBuf {
     PathBuf::from("hermes")
 }
 
+/// Probe TCP — true if something accepts connections on host:port.
+pub fn tcp_port_open(host: &str, port: u16) -> bool {
+    use std::net::{TcpStream, ToSocketAddrs};
+    use std::time::Duration;
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    let Ok(addrs) = (bare, port).to_socket_addrs() else {
+        return false;
+    };
+    for addr in addrs {
+        if TcpStream::connect_timeout(&addr, Duration::from_millis(400)).is_ok() {
+            return true;
+        }
+    }
+    false
+}
+
+/// Parse host + port from api_origin like `http://127.0.0.1:55555`.
+pub fn origin_host_port(api_origin: &str) -> Result<(String, u16), String> {
+    let without = api_origin
+        .strip_prefix("http://")
+        .or_else(|| api_origin.strip_prefix("https://"))
+        .ok_or_else(|| format!("bad api_origin: {}", api_origin))?;
+    let host_port = without.split('/').next().unwrap_or(without);
+    if let Some((h, p)) = host_port.rsplit_once(':') {
+        let port: u16 = p
+            .parse()
+            .map_err(|_| format!("bad port in api_origin: {}", api_origin))?;
+        Ok((h.to_string(), port))
+    } else {
+        Ok((host_port.to_string(), 80))
+    }
+}
+
+/// ensure --json, then confirm the HTTP port actually accepts TCP.
+/// Retries ensure if the announced port is refused (stale supervisor / dead process).
+pub fn gateway_ensure_reachable() -> Result<EnsurePayload, String> {
+    for attempt in 1..=3 {
+        let payload = gateway_ensure_json()?;
+        if payload.state != "ready" {
+            return Err(format!(
+                "gateway not ready: state={} reason={:?} (attempt {})",
+                payload.state, payload.reason_code, attempt
+            ));
+        }
+        let ep = payload
+            .endpoint
+            .as_ref()
+            .ok_or_else(|| "ensure ready but no endpoint".to_string())?;
+        let (host, port) = origin_host_port(&ep.api_origin)?;
+        if tcp_port_open(&host, port) {
+            info!(
+                "gateway reachable at {}:{} (attempt {})",
+                host, port, attempt
+            );
+            return Ok(payload);
+        }
+        warn!(
+            "ensure said ready at {}:{} but connection refused (attempt {}) — re-ensure",
+            host, port, attempt
+        );
+        std::thread::sleep(std::time::Duration::from_millis(400 * attempt as u64));
+    }
+    Err(
+        "gateway ensure reports ready but 127.0.0.1 port refuses TCP connections. Run on host: hermes gateway ensure --json && ss -ltnp | grep -E 'hermes|:55'"
+            .into(),
+    )
+}
+
 /// Run `hermes gateway ensure --json` and parse endpoint.
 pub fn gateway_ensure_json() -> Result<EnsurePayload, String> {
     let bin = find_hermes_bin();
@@ -260,13 +328,7 @@ pub fn api_origin_to_ws_base(api_origin: &str) -> Result<String, String> {
 
 /// Full local dial URL with fresh ticket.
 pub fn mint_local_ws_url() -> Result<String, String> {
-    let payload = gateway_ensure_json()?;
-    if payload.state != "ready" {
-        return Err(format!(
-            "gateway not ready: state={} reason={:?}",
-            payload.state, payload.reason_code
-        ));
-    }
+    let payload = gateway_ensure_reachable()?;
     let ep = payload
         .endpoint
         .ok_or_else(|| "ensure ready but no endpoint".to_string())?;

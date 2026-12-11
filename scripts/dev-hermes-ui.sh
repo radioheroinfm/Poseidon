@@ -43,6 +43,21 @@ else
   echo "Vite already running on 5174"
 fi
 
+
+# Ensure local Hermes gateway is up before WebView dials it
+if command -v hermes >/dev/null 2>&1; then
+  echo "Ensuring Hermes gateway..."
+  if hermes gateway ensure --json > /tmp/poseidon-ensure.json 2>/tmp/poseidon-ensure.err; then
+    python3 -c "import json;d=json.load(open('/tmp/poseidon-ensure.json'));print('gateway', d.get('state'), (d.get('endpoint') or {}).get('api_origin'))" 2>/dev/null || cat /tmp/poseidon-ensure.json
+  else
+    echo "WARN: hermes gateway ensure failed — UI may show connection refused"
+    cat /tmp/poseidon-ensure.err 2>/dev/null || true
+    cat /tmp/poseidon-ensure.json 2>/dev/null || true
+  fi
+else
+  echo "WARN: hermes not on PATH — gateway dials may get connection refused"
+fi
+
 cd "$ROOT"
 # Tauri 2: --config merges/overrides
 npm run tauri -- dev --config configs/tauri.hermes-dev.json

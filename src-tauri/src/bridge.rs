@@ -415,7 +415,7 @@ pub async fn get_connection(
                 detail: Some("hermes gateway ensure --json".into()),
                 percent: Some(30),
             });
-            match crate::local_gateway::gateway_ensure_json() {
+            match crate::local_gateway::gateway_ensure_reachable() {
                 Ok(payload) => {
                     let ep = payload.endpoint;
                     let (api_origin, instance_id, profile_id, code_sha, supervisor) = match &ep {
@@ -729,7 +729,7 @@ fn hermes_api_local(request: HermesApiRequest) -> Result<serde_json::Value, Stri
     use std::net::TcpStream;
     use std::time::Duration;
 
-    let ensure = crate::local_gateway::gateway_ensure_json()?;
+    let ensure = crate::local_gateway::gateway_ensure_reachable()?;
     let ep = ensure
         .endpoint
         .ok_or_else(|| "ensure returned no endpoint".to_string())?;

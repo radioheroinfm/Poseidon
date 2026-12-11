@@ -243,7 +243,12 @@ fn connect_tcp(host: &str, port: u16) -> Result<TcpStream, String> {
     for addr in addrs {
         match TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT) {
             Ok(s) => return Ok(s),
-            Err(e) => last = format!("tcp connect {}: {}", addr, e),
+            Err(e) => {
+                last = format!(
+                    "Could not connect to {}:{} ({}) — is Hermes gateway running? Try: hermes gateway ensure --json",
+                    host, port, e
+                );
+            }
         }
     }
     Err(last)
