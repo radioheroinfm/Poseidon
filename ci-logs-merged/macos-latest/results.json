@@ -1,0 +1,47 @@
+[
+  {
+    "step": "npm-ci",
+    "command": "npm ci",
+    "exitCode": 0,
+    "durationMs": 1564,
+    "allowFail": false,
+    "ok": true,
+    "logFile": "npm-ci.log.txt"
+  },
+  {
+    "step": "ci-scripts-test",
+    "command": "npm run test:ci-scripts",
+    "exitCode": 0,
+    "durationMs": 852,
+    "allowFail": false,
+    "ok": true,
+    "logFile": "ci-scripts-test.log.txt"
+  },
+  {
+    "step": "tsc",
+    "command": "npx tsc --noEmit",
+    "exitCode": 0,
+    "durationMs": 1464,
+    "allowFail": false,
+    "ok": true,
+    "logFile": "tsc.log.txt"
+  },
+  {
+    "step": "bridge-test",
+    "command": "npm run test:bridge",
+    "exitCode": 0,
+    "durationMs": 2912,
+    "allowFail": false,
+    "ok": true,
+    "logFile": "bridge-test.log.txt"
+  },
+  {
+    "step": "tauri-build",
+    "command": "npm run tauri build -- --debug",
+    "exitCode": 0,
+    "durationMs": 68895,
+    "allowFail": false,
+    "ok": true,
+    "logFile": "tauri-build.log.txt"
+  }
+]

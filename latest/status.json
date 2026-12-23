@@ -1,0 +1,160 @@
+{
+  "generatedAt": "2026-12-23T22:56:37.345Z",
+  "sha": "ec8d7b3ce03248cddb1d923128a6e7a70d827483",
+  "ref": "main",
+  "runNumber": "85",
+  "runId": "51457410101",
+  "overallOk": false,
+  "os": {
+    "macos-latest": {
+      "ok": true,
+      "steps": [
+        {
+          "step": "npm-ci",
+          "command": "npm ci",
+          "exitCode": 0,
+          "durationMs": 1564,
+          "allowFail": false,
+          "ok": true,
+          "logFile": "npm-ci.log.txt"
+        },
+        {
+          "step": "ci-scripts-test",
+          "command": "npm run test:ci-scripts",
+          "exitCode": 0,
+          "durationMs": 852,
+          "allowFail": false,
+          "ok": true,
+          "logFile": "ci-scripts-test.log.txt"
+        },
+        {
+          "step": "tsc",
+          "command": "npx tsc --noEmit",
+          "exitCode": 0,
+          "durationMs": 1464,
+          "allowFail": false,
+          "ok": true,
+          "logFile": "tsc.log.txt"
+        },
+        {
+          "step": "bridge-test",
+          "command": "npm run test:bridge",
+          "exitCode": 0,
+          "durationMs": 2912,
+          "allowFail": false,
+          "ok": true,
+          "logFile": "bridge-test.log.txt"
+        },
+        {
+          "step": "tauri-build",
+          "command": "npm run tauri build -- --debug",
+          "exitCode": 0,
+          "durationMs": 68895,
+          "allowFail": false,
+          "ok": true,
+          "logFile": "tauri-build.log.txt"
+        }
+      ]
+    },
+    "ubuntu-latest": {
+      "ok": true,
+      "steps": [
+        {
+          "step": "npm-ci",
+          "command": "npm ci",
+          "exitCode": 0,
+          "durationMs": 2229,
+          "allowFail": false,
+          "ok": true,
+          "logFile": "npm-ci.log.txt"
+        },
+        {
+          "step": "ci-scripts-test",
+          "command": "npm run test:ci-scripts",
+          "exitCode": 0,
+          "durationMs": 419,
+          "allowFail": false,
+          "ok": true,
+          "logFile": "ci-scripts-test.log.txt"
+        },
+        {
+          "step": "tsc",
+          "command": "npx tsc --noEmit",
+          "exitCode": 0,
+          "durationMs": 713,
+          "allowFail": false,
+          "ok": true,
+          "logFile": "tsc.log.txt"
+        },
+        {
+          "step": "bridge-test",
+          "command": "npm run test:bridge",
+          "exitCode": 0,
+          "durationMs": 2822,
+          "allowFail": false,
+          "ok": true,
+          "logFile": "bridge-test.log.txt"
+        },
+        {
+          "step": "tauri-build",
+          "command": "npm run tauri build -- --debug",
+          "exitCode": 0,
+          "durationMs": 90593,
+          "allowFail": false,
+          "ok": true,
+          "logFile": "tauri-build.log.txt"
+        }
+      ]
+    },
+    "windows-latest": {
+      "ok": false,
+      "steps": [
+        {
+          "step": "npm-ci",
+          "command": "npm ci",
+          "exitCode": 0,
+          "durationMs": 4185,
+          "allowFail": false,
+          "ok": true,
+          "logFile": "npm-ci.log.txt"
+        },
+        {
+          "step": "ci-scripts-test",
+          "command": "npm run test:ci-scripts",
+          "exitCode": 1,
+          "durationMs": 1708,
+          "allowFail": false,
+          "ok": false,
+          "logFile": "ci-scripts-test.log.txt"
+        },
+        {
+          "step": "tsc",
+          "command": "npx tsc --noEmit",
+          "exitCode": 0,
+          "durationMs": 1318,
+          "allowFail": false,
+          "ok": true,
+          "logFile": "tsc.log.txt"
+        },
+        {
+          "step": "bridge-test",
+          "command": "npm run test:bridge",
+          "exitCode": 0,
+          "durationMs": 3081,
+          "allowFail": false,
+          "ok": true,
+          "logFile": "bridge-test.log.txt"
+        },
+        {
+          "step": "tauri-build",
+          "command": "npm run tauri build -- --debug",
+          "exitCode": 0,
+          "durationMs": 25056,
+          "allowFail": false,
+          "ok": true,
+          "logFile": "tauri-build.log.txt"
+        }
+      ]
+    }
+  }
+}

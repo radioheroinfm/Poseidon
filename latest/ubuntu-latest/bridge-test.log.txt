@@ -1,0 +1,98 @@
+# step: bridge-test
+# command: npm run test:bridge
+# cwd: Poseidon
+# exit_code: 0
+# allow_fail: false
+# duration_ms: 2822
+
+> poseidon-desktop@0.1.0 test:bridge
+> node --test scripts/test-bootstrap.mjs
+
+TAP version 13
+# Subtest: hermesDesktop is installed synchronously, even before Tauri exists
+ok 1 - hermesDesktop is installed synchronously, even before Tauri exists
+  ---
+  duration_ms: 22.25969
+  type: 'test'
+  ...
+# Subtest: recursive stub: nested namespaces never throw
+ok 2 - recursive stub: nested namespaces never throw
+  ---
+  duration_ms: 1.170152
+  type: 'test'
+  ...
+# Subtest: boot trace records MISS/CALL once per path
+ok 3 - boot trace records MISS/CALL once per path
+  ---
+  duration_ms: 501.38863
+  type: 'test'
+  ...
+# Subtest: WebSocket shim is synchronous and delivers open before messages
+ok 4 - WebSocket shim is synchronous and delivers open before messages
+  ---
+  duration_ms: 253.947242
+  type: 'test'
+  ...
+# Subtest: send() while CONNECTING throws InvalidStateError
+ok 5 - send() while CONNECTING throws InvalidStateError
+  ---
+  duration_ms: 1.524339
+  type: 'test'
+  ...
+# Subtest: sends keep their order even if the first IPC call is slow
+ok 6 - sends keep their order even if the first IPC call is slow
+  ---
+  duration_ms: 281.785059
+  type: 'test'
+  ...
+# Subtest: non-gateway URLs (Vite HMR) go to the native WebSocket untouched
+ok 7 - non-gateway URLs (Vite HMR) go to the native WebSocket untouched
+  ---
+  duration_ms: 1.173134
+  type: 'test'
+  ...
+# Subtest: failed open => error then close(1006)
+ok 8 - failed open => error then close(1006)
+  ---
+  duration_ms: 151.83069
+  type: 'test'
+  ...
+# Subtest: server-side close is propagated with its code
+ok 9 - server-side close is propagated with its code
+  ---
+  duration_ms: 122.603211
+  type: 'test'
+  ...
+# Subtest: tickets never reach the log; JS errors and loopback fetches do
+ok 10 - tickets never reach the log; JS errors and loopback fetches do
+  ---
+  duration_ms: 602.166549
+  type: 'test'
+  ...
+# Subtest: installing twice is a no-op
+ok 11 - installing twice is a no-op
+  ---
+  duration_ms: 1.588215
+  type: 'test'
+  ...
+# Subtest: getConnection and getConnectionFor share snake_case normalization
+ok 12 - getConnection and getConnectionFor share snake_case normalization
+  ---
+  duration_ms: 0.780098
+  type: 'test'
+  ...
+# Subtest: getBootProgress does not trigger get_connection when not ready
+ok 13 - getBootProgress does not trigger get_connection when not ready
+  ---
+  duration_ms: 0.765397
+  type: 'test'
+  ...
+1..13
+# tests 13
+# suites 0
+# pass 13
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2722.976699

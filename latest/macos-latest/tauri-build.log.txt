@@ -1,0 +1,41 @@
+# step: tauri-build
+# command: npm run tauri build -- --debug
+# cwd: Poseidon
+# exit_code: 0
+# allow_fail: false
+# duration_ms: 68895
+
+> poseidon-desktop@0.1.0 tauri
+> tauri build --debug
+
+        Info Looking up installed tauri packages to check mismatched versions...
+[1m[92m   Compiling[0m objc2-exception-helper v0.1.1
+[1m[92m   Compiling[0m objc2 v0.6.5
+[1m[92m   Compiling[0m objc2-foundation v0.3.2
+[1m[92m   Compiling[0m wry v0.57.3
+[1m[92m   Compiling[0m block2 v0.6.2
+[1m[92m   Compiling[0m objc2-core-foundation v0.3.2
+[1m[92m   Compiling[0m dispatch2 v0.3.1
+[1m[92m   Compiling[0m objc2-quartz-core v0.3.2
+[1m[92m   Compiling[0m objc2-app-kit v0.3.2
+[1m[92m   Compiling[0m objc2-web-kit v0.3.2
+[1m[92m   Compiling[0m tao v0.37.3
+[1m[92m   Compiling[0m tauri-runtime v2.12.4
+[1m[92m   Compiling[0m tauri-runtime-wry v2.12.5
+[1m[92m   Compiling[0m window-vibrancy v0.8.1
+[1m[92m   Compiling[0m muda v0.20.0
+[1m[92m   Compiling[0m rfd v0.17.2
+[1m[92m   Compiling[0m tauri v2.12.7
+[1m[92m   Compiling[0m tauri-plugin-fs v2.7.1
+[1m[92m   Compiling[0m tauri-plugin-shell v2.6.0
+[1m[92m   Compiling[0m tauri-plugin-dialog v2.8.4
+[1m[92m   Compiling[0m poseidon-desktop v0.1.0 (/Users/runner/work/Poseidon/Poseidon/src-tauri)
+[1m[92m    Finished[0m `dev` profile [unoptimized + debuginfo] target(s) in 41.64s
+       Built application at: /Users/runner/work/Poseidon/Poseidon/src-tauri/target/debug/poseidon-desktop
+    Bundling Poseidon.app (/Users/runner/work/Poseidon/Poseidon/src-tauri/target/debug/bundle/macos/Poseidon.app)
+    Bundling Poseidon_0.1.0_aarch64.dmg (/Users/runner/work/Poseidon/Poseidon/src-tauri/target/debug/bundle/dmg/Poseidon_0.1.0_aarch64.dmg)
+     Running bundle_dmg.sh
+    Finished 2 bundles at:
+        /Users/runner/work/Poseidon/Poseidon/src-tauri/target/debug/bundle/macos/Poseidon.app (42.89 MiB)
+        /Users/runner/work/Poseidon/Poseidon/src-tauri/target/debug/bundle/dmg/Poseidon_0.1.0_aarch64.dmg (9.91 MiB)
+

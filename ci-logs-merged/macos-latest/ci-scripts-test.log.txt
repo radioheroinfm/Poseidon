@@ -1,0 +1,44 @@
+# step: ci-scripts-test
+# command: npm run test:ci-scripts
+# cwd: Poseidon
+# exit_code: 0
+# allow_fail: false
+# duration_ms: 852
+
+> poseidon-desktop@0.1.0 test:ci-scripts
+> node --test scripts/test-ci-scripts.mjs
+
+TAP version 13
+# Subtest: redactText strips tickets, auth headers, and GitHub tokens
+ok 1 - redactText strips tickets, auth headers, and GitHub tokens
+  ---
+  duration_ms: 3.029709
+  type: 'test'
+  ...
+# Subtest: capLogText preserves head and tail when truncating
+ok 2 - capLogText preserves head and tail when truncating
+  ---
+  duration_ms: 0.270625
+  type: 'test'
+  ...
+# Subtest: ci-run-step, ci-env, and ci-collect-summary work end-to-end
+ok 3 - ci-run-step, ci-env, and ci-collect-summary work end-to-end
+  ---
+  duration_ms: 488.455125
+  type: 'test'
+  ...
+# Subtest: buildSummary marks overallOk false on required failure and includes tail
+ok 4 - buildSummary marks overallOk false on required failure and includes tail
+  ---
+  duration_ms: 2.351584
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 562.362708

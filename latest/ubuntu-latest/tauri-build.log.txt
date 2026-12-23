@@ -1,0 +1,28 @@
+# step: tauri-build
+# command: npm run tauri build -- --debug
+# cwd: Poseidon
+# exit_code: 0
+# allow_fail: false
+# duration_ms: 90593
+
+> poseidon-desktop@0.1.0 tauri
+> tauri build --debug
+
+        Info Looking up installed tauri packages to check mismatched versions...
+[1m[92m   Compiling[0m poseidon-desktop v0.1.0 (/home/runner/work/Poseidon/Poseidon/src-tauri)
+[1m[92m    Finished[0m `dev` profile [unoptimized + debuginfo] target(s) in 0.69s
+       Built application at: /home/runner/work/Poseidon/Poseidon/src-tauri/target/debug/poseidon-desktop
+        Info Patching /home/runner/work/Poseidon/Poseidon/src-tauri/target/debug/poseidon-desktop with bundle type information: deb
+    Bundling Poseidon_0.1.0_amd64.deb (/home/runner/work/Poseidon/Poseidon/src-tauri/target/debug/bundle/deb/Poseidon_0.1.0_amd64.deb)
+        Info Patching /home/runner/work/Poseidon/Poseidon/src-tauri/target/debug/poseidon-desktop with bundle type information: rpm
+    Bundling Poseidon-0.1.0-1.x86_64.rpm (/home/runner/work/Poseidon/Poseidon/src-tauri/target/debug/bundle/rpm/Poseidon-0.1.0-1.x86_64.rpm)
+        Info Patching /home/runner/work/Poseidon/Poseidon/src-tauri/target/debug/poseidon-desktop with bundle type information: appimage
+ Downloading https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
+ Downloading https://github.com/tauri-apps/binary-releases/releases/download/linuxdeploy-07333c6/linuxdeploy-x86_64.AppImage
+ Downloading https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/continuous/linuxdeploy-plugin-appimage-x86_64.AppImage
+    Bundling Poseidon_0.1.0_amd64.AppImage (/home/runner/work/Poseidon/Poseidon/src-tauri/target/debug/bundle/appimage/Poseidon_0.1.0_amd64.AppImage)
+    Finished 3 bundles at:
+        /home/runner/work/Poseidon/Poseidon/src-tauri/target/debug/bundle/deb/Poseidon_0.1.0_amd64.deb (45.78 MiB)
+        /home/runner/work/Poseidon/Poseidon/src-tauri/target/debug/bundle/rpm/Poseidon-0.1.0-1.x86_64.rpm (45.79 MiB)
+        /home/runner/work/Poseidon/Poseidon/src-tauri/target/debug/bundle/appimage/Poseidon_0.1.0_amd64.AppImage (119.81 MiB)
+

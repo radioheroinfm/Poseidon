@@ -1,0 +1,13 @@
+# step: npm-ci
+# command: npm ci
+# cwd: Poseidon
+# exit_code: 0
+# allow_fail: false
+# duration_ms: 2229
+
+added 5 packages, and audited 6 packages in 2s
+
+2 packages are looking for funding
+  run `npm fund` for details
+
+found 0 vulnerabilities

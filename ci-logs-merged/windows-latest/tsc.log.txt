@@ -1,0 +1,6 @@
+# step: tsc
+# command: npx tsc --noEmit
+# cwd: Poseidon
+# exit_code: 0
+# allow_fail: false
+# duration_ms: 1318
