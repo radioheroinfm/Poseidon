@@ -5,9 +5,17 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
+    name: Build & Test (${{ matrix.os }})
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -21,10 +29,13 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
+          cache: 'npm'
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
 
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
@@ -32,21 +43,143 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
-      - name: Install frontend deps
-        run: npm install
+      - name: Install frontend deps (npm ci)
+        id: npm_deps
+        run: node scripts/ci-run-step.mjs --step npm-ci --out "ci-logs/${{ matrix.os }}" -- npm ci
+
+      - name: Collect environment diagnostics
+        if: always()
+        run: node scripts/ci-env.mjs --out "ci-logs/${{ matrix.os }}" --os-label "${{ matrix.os }}"
+
+      - name: Test CI helper scripts
+        if: always() && steps.npm_deps.outcome == 'success'
+        run: node scripts/ci-run-step.mjs --step ci-scripts-test --out "ci-logs/${{ matrix.os }}" -- npm run test:ci-scripts
 
       - name: Check Rust formatting (informational)
-        working-directory: src-tauri
-        run: cargo fmt --check || true
+        if: always() && steps.npm_deps.outcome == 'success'
+        run: node scripts/ci-run-step.mjs --step rustfmt --cwd src-tauri --out "../ci-logs/${{ matrix.os }}" --allow-fail -- cargo fmt --check
+
+      - name: Check Rust clippy (informational)
+        if: always() && steps.npm_deps.outcome == 'success'
+        run: node scripts/ci-run-step.mjs --step clippy --cwd src-tauri --out "../ci-logs/${{ matrix.os }}" --allow-fail -- cargo clippy --all-targets
 
       - name: Typecheck frontend
-        run: npx tsc --noEmit
+        if: always() && steps.npm_deps.outcome == 'success'
+        run: node scripts/ci-run-step.mjs --step tsc --out "ci-logs/${{ matrix.os }}" -- npx tsc --noEmit
+
+      - name: Test bootstrap bridge
+        if: always() && steps.npm_deps.outcome == 'success'
+        run: node scripts/ci-run-step.mjs --step bridge-test --out "ci-logs/${{ matrix.os }}" -- npm run test:bridge
 
       - name: Cargo test
-        working-directory: src-tauri
-        run: cargo test
+        if: always() && steps.npm_deps.outcome == 'success'
+        run: node scripts/ci-run-step.mjs --step cargo-test --cwd src-tauri --out "../ci-logs/${{ matrix.os }}" -- cargo test
 
       - name: Build Tauri (debug)
-        run: npm run tauri build -- --debug
+        if: always() && steps.npm_deps.outcome == 'success'
+        run: node scripts/ci-run-step.mjs --step tauri-build --out "ci-logs/${{ matrix.os }}" -- npm run tauri build -- --debug
         env:
           CI: true
+
+      - name: Upload OS logs artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-logs-${{ matrix.os }}
+          path: ci-logs/${{ matrix.os }}
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Verify required CI steps
+        if: always()
+        run: node scripts/ci-run-step.mjs --check-only --out "ci-logs/${{ matrix.os }}"
+
+  publish-report:
+    name: Publish Redacted CI Report
+    needs: build
+    if: always() && github.event_name != 'pull_request'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout triggering commit
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          ref: ${{ github.sha }}
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download all OS log artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: ci-logs
+          pattern: ci-logs-*
+          merge-multiple: false
+
+      - name: Normalize downloaded log folders
+        run: |
+          mkdir -p ci-logs-merged
+          for d in ci-logs/ci-logs-*; do
+            if [ -d "$d" ]; then
+              name="${d#ci-logs/ci-logs-}"
+              mv "$d" "ci-logs-merged/$name"
+            fi
+          done
+
+      - name: Generate SUMMARY.md and status.json
+        run: |
+          node scripts/ci-collect-summary.mjs --in ci-logs-merged --out /tmp/ci-report-out
+          cat /tmp/ci-report-out/SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload combined summary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-summary
+          path: /tmp/ci-report-out
+          retention-days: 14
+
+      - name: Push redacted report to ci-reports branch
+        env:
+          REPORT_SHA: ${{ github.sha }}
+          REPORT_RUN: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git ls-remote --exit-code --heads origin ci-reports >/dev/null 2>&1; then
+            git fetch --depth=1 origin ci-reports
+            git checkout -B ci-reports FETCH_HEAD
+          else
+            git checkout --orphan ci-reports
+            git rm -rf . >/dev/null 2>&1 || true
+          fi
+
+          rm -rf latest
+          mkdir -p latest
+          cp -r /tmp/ci-report-out/* latest/
+
+          cat > README.md <<'EOF'
+          # Poseidon CI Reports (`ci-reports`)
+
+          Automated redacted CI summaries and per-step logs pushed from `.github/workflows/ci.yml`.
+          Pull or clone this branch to inspect exact build/test errors across Ubuntu, macOS, and Windows:
+
+          ```bash
+          git fetch origin ci-reports
+          git show origin/ci-reports:latest/SUMMARY.md
+          ```
+          EOF
+
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No report changes to commit."
+            exit 0
+          fi
+          git commit -m "ci-report: run #${REPORT_RUN} (${REPORT_SHA:0:7})"
+          git push origin ci-reports
