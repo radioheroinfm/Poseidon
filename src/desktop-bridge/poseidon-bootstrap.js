@@ -243,6 +243,41 @@
     });
   }
 
+  function normalizeConnection(c) {
+    if (!c || typeof c !== 'object') return c;
+    var origin = c.baseUrl || c.apiOrigin || c.base_url || c.api_origin || null;
+    return Object.assign({}, c, {
+      mode: c.mode || c.kind || 'local',
+      baseUrl: origin,
+      apiOrigin: origin,
+      profile: (typeof c.profile === 'string' && c.profile) ? c.profile : 'default',
+      connectionId: c.connectionId || c.connection_id || 'local',
+      authMode: c.authMode || c.auth_mode || 'native',
+      token: c.token == null ? '' : c.token
+    });
+  }
+
+  function claimStartupLatency() {
+    return Promise.resolve(null);
+  }
+
+  var settingsNs = {
+    getDefaultProjectDir: function () {
+      return invoke('get_default_project_dir');
+    }
+  };
+
+  function sanitizeWorkspaceCwd(path) {
+    return invoke('sanitize_workspace_cwd', { path: path || '' });
+  }
+
+  var desktopNs = {
+    claimStartupLatency: claimStartupLatency,
+    settings: settingsNs,
+    sanitizeWorkspaceCwd: sanitizeWorkspaceCwd,
+    reportStartupLatency: function () { return Promise.resolve(); }
+  };
+
   var api = {
     windowControls: {
       custom: true,
@@ -264,48 +299,19 @@
       });
     },
     getConnection: function () {
-      return invoke('get_connection').then(function (c) {
-        if (!c || typeof c !== 'object') return c;
-        var origin = c.baseUrl || c.apiOrigin || c.base_url || c.api_origin || null;
-        return Object.assign({}, c, {
-          mode: c.mode || c.kind || 'local',
-          baseUrl: origin,
-          apiOrigin: origin,
-          profile: (typeof c.profile === 'string' && c.profile) ? c.profile : 'default',
-          connectionId: c.connectionId || c.connection_id || 'local',
-          authMode: c.authMode || c.auth_mode || 'native',
-          token: c.token == null ? '' : c.token
-        });
-      });
+      return invoke('get_connection').then(normalizeConnection);
     },
     getConnectionFor: function () {
-      return invoke('get_connection').then(function (c) {
-        if (!c || typeof c !== 'object') return c;
-        var origin = c.baseUrl || c.apiOrigin || null;
-        return Object.assign({}, c, {
-          mode: c.mode || c.kind || 'local',
-          baseUrl: origin,
-          apiOrigin: origin,
-          profile: (typeof c.profile === 'string' && c.profile) ? c.profile : 'default',
-          connectionId: c.connectionId || 'local',
-          authMode: c.authMode || 'native',
-          token: c.token == null ? '' : c.token
-        });
-      });
+      return invoke('get_connection').then(normalizeConnection);
     },
     setActiveConnectionRoute: function (route) {
       return invoke('set_active_connection_route', { route: route || {} });
     },
     getBootProgress: function () {
       return invoke('get_boot_progress').then(function (b) {
-        if (b && b.ready) return b;
-        // Don't leave onboarding spinning if shell + gateway already up
-        return invoke('get_connection').then(function (c) {
-          if (c && c.state === 'ready') {
-            return { phase: 'ready', ready: true, detail: c.apiOrigin || c.baseUrl || 'ready', percent: 100 };
-          }
-          return b || { phase: 'poseidon', ready: true, percent: 100 };
-        });
+        // Never trigger get_connection (ensure --json) on every boot-progress poll;
+        // connection_state.rs::get_boot() already reflects ready state once connected.
+        return b || { phase: 'unknown', ready: false, detail: null, percent: 0 };
       });
     },
     openExternal: function (url) { return invoke('open_external', { url: url }); },
@@ -335,28 +341,10 @@
         throw err;
       });
     },
-    desktop: {
-      claimStartupLatency: function () { return Promise.resolve(null); },
-    settings: {
-      getDefaultProjectDir: function () {
-        return invoke('get_default_project_dir');
-      }
-    },
-    sanitizeWorkspaceCwd: function (path) {
-      return invoke('sanitize_workspace_cwd', { path: path || '' });
-    },
-
-      reportStartupLatency: function () { return Promise.resolve(); }
-    },
-    claimStartupLatency: function () { return Promise.resolve(null); },
-    settings: {
-      getDefaultProjectDir: function () {
-        return invoke('get_default_project_dir');
-      }
-    },
-    sanitizeWorkspaceCwd: function (path) {
-      return invoke('sanitize_workspace_cwd', { path: path || '' });
-    },
+    desktop: desktopNs,
+    claimStartupLatency: claimStartupLatency,
+    settings: settingsNs,
+    sanitizeWorkspaceCwd: sanitizeWorkspaceCwd,
 
     getProfiles: function () { return Promise.resolve([]); },
     listProfiles: function () { return Promise.resolve([]); },

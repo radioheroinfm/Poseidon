@@ -5,12 +5,13 @@
 //!        docs/upstream/ENSURE_AND_TICKET_2026-11-14.md
 
 use serde::{Deserialize, Serialize};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::Duration;
-use log::{info, debug};
+use std::process::{Command, Stdio};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+use log::{debug, info, warn};
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct EnsureEndpoint {
@@ -90,26 +91,105 @@ pub fn tcp_port_open(host: &str, port: u16) -> bool {
     false
 }
 
-/// Parse host + port from api_origin like `http://127.0.0.1:55555`.
+/// Parse host + port from api_origin like `http://127.0.0.1:55555` or `http://[::1]:55555`.
+/// Handles default ports (`http` -> 80, `https` -> 443) and IPv6 literals.
 pub fn origin_host_port(api_origin: &str) -> Result<(String, u16), String> {
-    let without = api_origin
-        .strip_prefix("http://")
-        .or_else(|| api_origin.strip_prefix("https://"))
-        .ok_or_else(|| format!("bad api_origin: {}", api_origin))?;
-    let host_port = without.split('/').next().unwrap_or(without);
-    if let Some((h, p)) = host_port.rsplit_once(':') {
+    let (default_port, without) = if let Some(rest) = api_origin.strip_prefix("http://") {
+        (80u16, rest)
+    } else if let Some(rest) = api_origin.strip_prefix("https://") {
+        (443u16, rest)
+    } else {
+        return Err(format!("bad api_origin: {}", api_origin));
+    };
+    let host_port = without
+        .split(|c: char| c == '/' || c == '?' || c == '#')
+        .next()
+        .unwrap_or(without);
+    if host_port.is_empty() {
+        return Err(format!("empty host in api_origin: {}", api_origin));
+    }
+    if let Some(rest) = host_port.strip_prefix('[') {
+        let end = rest
+            .find(']')
+            .ok_or_else(|| format!("bad ipv6 api_origin: {}", api_origin))?;
+        let host = format!("[{}]", &rest[..end]);
+        let after = &rest[end + 1..];
+        if after.is_empty() {
+            Ok((host, default_port))
+        } else if let Some(p) = after.strip_prefix(':') {
+            let port: u16 = p
+                .parse()
+                .map_err(|_| format!("bad port in api_origin: {}", api_origin))?;
+            if port == 0 {
+                return Err(format!("bad port 0 in api_origin: {}", api_origin));
+            }
+            Ok((host, port))
+        } else {
+            Err(format!("bad ipv6 authority in api_origin: {}", api_origin))
+        }
+    } else if let Some((h, p)) = host_port.rsplit_once(':') {
+        if h.is_empty() {
+            return Err(format!("empty host in api_origin: {}", api_origin));
+        }
         let port: u16 = p
             .parse()
             .map_err(|_| format!("bad port in api_origin: {}", api_origin))?;
+        if port == 0 {
+            return Err(format!("bad port 0 in api_origin: {}", api_origin));
+        }
         Ok((h.to_string(), port))
     } else {
-        Ok((host_port.to_string(), 80))
+        Ok((host_port.to_string(), default_port))
     }
 }
 
-/// ensure --json, then confirm the HTTP port actually accepts TCP.
+const ENSURE_CACHE_TTL: Duration = Duration::from_secs(10);
+static ENSURE_CACHE: OnceLock<Mutex<Option<(Instant, EnsurePayload)>>> = OnceLock::new();
+static ENSURE_FLIGHT: OnceLock<Mutex<()>> = OnceLock::new();
+
+fn ensure_cache() -> &'static Mutex<Option<(Instant, EnsurePayload)>> {
+    ENSURE_CACHE.get_or_init(|| Mutex::new(None))
+}
+
+fn ensure_flight() -> &'static Mutex<()> {
+    ENSURE_FLIGHT.get_or_init(|| Mutex::new(()))
+}
+
+/// Drop the cached `ensure --json` result so the next call re-discovers the gateway.
+pub fn invalidate_ensure_cache() {
+    let mut g = ensure_cache().lock().unwrap_or_else(|e| e.into_inner());
+    *g = None;
+}
+
+/// Single-flight + TTL-cached `ensure --json`, confirming the announced TCP port accepts connections.
 /// Retries ensure if the announced port is refused (stale supervisor / dead process).
 pub fn gateway_ensure_reachable() -> Result<EnsurePayload, String> {
+    let _flight = ensure_flight().lock().unwrap_or_else(|e| e.into_inner());
+
+    // Fast path: reuse fresh cached endpoint if its port still answers TCP
+    let cached = ensure_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|(ts, payload)| {
+            if ts.elapsed() < ENSURE_CACHE_TTL {
+                Some(payload.clone())
+            } else {
+                None
+            }
+        });
+    if let Some(payload) = cached {
+        if let Some(ref ep) = payload.endpoint {
+            if let Ok((host, port)) = origin_host_port(&ep.api_origin) {
+                if tcp_port_open(&host, port) {
+                    debug!("reusing cached gateway endpoint {}:{}", host, port);
+                    return Ok(payload);
+                }
+            }
+        }
+        invalidate_ensure_cache();
+    }
+
     for attempt in 1..=3 {
         let payload = gateway_ensure_json()?;
         if payload.state != "ready" {
@@ -128,60 +208,97 @@ pub fn gateway_ensure_reachable() -> Result<EnsurePayload, String> {
                 "gateway reachable at {}:{} (attempt {})",
                 host, port, attempt
             );
+            let mut g = ensure_cache().lock().unwrap_or_else(|e| e.into_inner());
+            *g = Some((Instant::now(), payload.clone()));
             return Ok(payload);
         }
         warn!(
             "ensure said ready at {}:{} but connection refused (attempt {}) — re-ensure",
             host, port, attempt
         );
-        std::thread::sleep(std::time::Duration::from_millis(400 * attempt as u64));
+        std::thread::sleep(Duration::from_millis(400 * attempt as u64));
     }
+    invalidate_ensure_cache();
     Err(
         "gateway ensure reports ready but 127.0.0.1 port refuses TCP connections. Run on host: hermes gateway ensure --json && ss -ltnp | grep -E 'hermes|:55'"
             .into(),
     )
 }
 
-/// Run `hermes gateway ensure --json` and parse endpoint.
+/// Run `hermes gateway ensure --json` with a hard 45s timeout and kill the child on timeout.
 pub fn gateway_ensure_json() -> Result<EnsurePayload, String> {
     let bin = find_hermes_bin();
     let home = hermes_home();
     info!("gateway ensure --json via {:?} HERMES_HOME={:?}", bin, home);
 
-    // Kolyan N4: timeout so hung ensure cannot block UI forever
-    let output = {
-        use std::sync::mpsc;
-        use std::time::Duration;
-        let (tx, rx) = mpsc::channel();
-        let bin_c = bin.clone();
-        let home_c = home.clone();
-        std::thread::spawn(move || {
-            let r = Command::new(&bin_c)
-                .args(["gateway", "ensure", "--json"])
-                .env("HERMES_HOME", &home_c)
-                .output();
-            let _ = tx.send(r);
-        });
-        match rx.recv_timeout(Duration::from_secs(45)) {
-            Ok(Ok(o)) => o,
-            Ok(Err(e)) => {
-                return Err(format!("spawn hermes gateway ensure: {}", e));
+    let mut child = Command::new(&bin)
+        .args(["gateway", "ensure", "--json"])
+        .env("HERMES_HOME", &home)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("spawn hermes gateway ensure: {}", e))?;
+
+    let stdout_pipe = child
+        .stdout
+        .take()
+        .ok_or_else(|| "failed to capture ensure stdout".to_string())?;
+    let stderr_pipe = child
+        .stderr
+        .take()
+        .ok_or_else(|| "failed to capture ensure stderr".to_string())?;
+
+    // Drain both pipes concurrently so large output never deadlocks the child.
+    let out_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let mut r = stdout_pipe;
+        let _ = r.read_to_end(&mut buf);
+        buf
+    });
+    let err_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let mut r = stderr_pipe;
+        let _ = r.read_to_end(&mut buf);
+        buf
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(45);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    warn!("hermes gateway ensure --json timed out after 45s — killing child");
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = out_handle.join();
+                    let _ = err_handle.join();
+                    return Err("hermes gateway ensure --json timed out after 45s".into());
+                }
+                std::thread::sleep(Duration::from_millis(50));
             }
-            Err(_) => {
-                return Err("hermes gateway ensure --json timed out after 45s".into());
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = out_handle.join();
+                let _ = err_handle.join();
+                return Err(format!("wait hermes gateway ensure: {}", e));
             }
         }
     };
 
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout_bytes = out_handle.join().unwrap_or_default();
+    let stderr_bytes = err_handle.join().unwrap_or_default();
+
+    if !status.success() {
+        let stderr = String::from_utf8_lossy(&stderr_bytes);
         return Err(format!(
             "hermes gateway ensure failed ({}): {}",
-            output.status, stderr
+            status, stderr
         ));
     }
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stdout = String::from_utf8_lossy(&stdout_bytes);
     let trimmed = stdout.trim();
     if let Ok(p) = serde_json::from_str::<EnsurePayload>(trimmed) {
         return Ok(p);
@@ -326,13 +443,8 @@ pub fn api_origin_to_ws_base(api_origin: &str) -> Result<String, String> {
     }
 }
 
-/// Full local dial URL with fresh ticket.
-pub fn mint_local_ws_url() -> Result<String, String> {
-    let payload = gateway_ensure_reachable()?;
-    let ep = payload
-        .endpoint
-        .ok_or_else(|| "ensure ready but no endpoint".to_string())?;
-
+/// Full local dial URL with fresh ticket using an already-ensured endpoint.
+pub fn mint_local_ws_url_for(ep: &EnsureEndpoint) -> Result<String, String> {
     let ticket = mint_session_ticket(&ep.instance_id, &ep.profile_id)?;
     let base = api_origin_to_ws_base(&ep.api_origin)?;
     let nonce = uuid_v4_simple();
@@ -344,6 +456,15 @@ pub fn mint_local_ws_url() -> Result<String, String> {
     );
     info!("minted local WS dial for instance {}", ep.instance_id);
     Ok(url)
+}
+
+/// Full local dial URL with fresh ticket (reuses TTL-cached ensure endpoint).
+pub fn mint_local_ws_url() -> Result<String, String> {
+    let payload = gateway_ensure_reachable()?;
+    let ep = payload
+        .endpoint
+        .ok_or_else(|| "ensure ready but no endpoint".to_string())?;
+    mint_local_ws_url_for(&ep)
 }
 
 fn url_encode(s: &str) -> String {
@@ -400,14 +521,39 @@ mod tests {
         assert_eq!(p.state, "ready");
         assert_eq!(p.endpoint.unwrap().api_origin, "http://127.0.0.1:55057");
     }
+    #[test]
+    fn origin_host_port_parses_variants() {
+        assert_eq!(
+            origin_host_port("http://127.0.0.1:55057").unwrap(),
+            ("127.0.0.1".into(), 55057)
+        );
+        assert_eq!(
+            origin_host_port("http://127.0.0.1/api").unwrap(),
+            ("127.0.0.1".into(), 80)
+        );
+        assert_eq!(
+            origin_host_port("https://localhost/api").unwrap(),
+            ("localhost".into(), 443)
+        );
+        assert_eq!(
+            origin_host_port("http://[::1]:55057/api").unwrap(),
+            ("[::1]".into(), 55057)
+        );
+        assert_eq!(
+            origin_host_port("https://[::1]").unwrap(),
+            ("[::1]".into(), 443)
+        );
+        assert!(origin_host_port("ftp://127.0.0.1:21").is_err());
+        assert!(origin_host_port("http://127.0.0.1:0").is_err());
+        assert!(origin_host_port("http://[::1").is_err());
+    }
 }
 
 /// Dial with upstream subprotocols from Rust (no browser Origin).
 /// Returns first server text frame or status string.
 pub fn probe_gateway_ws() -> Result<String, String> {
     let full = mint_local_ws_url()?;
-    let parsed = url_parse_ticket(&full)?;
-    let (dial_url, ticket) = parsed;
+    let (dial_url, ticket) = crate::ws_bridge::parse_ticket_url(&full)?;
 
     use tungstenite::client::IntoClientRequest;
     use tungstenite::http::header::{SEC_WEBSOCKET_PROTOCOL, HeaderValue};
@@ -488,33 +634,4 @@ pub fn probe_gateway_ws() -> Result<String, String> {
             })
             .unwrap_or_else(|| "(no text frame)".into())
     ))
-}
-
-fn url_parse_ticket(full: &str) -> Result<(String, String), String> {
-    // Manual parse to avoid extra dep: split query
-    let url = full.to_string();
-    let ticket_key = "ticket=";
-    let idx = url
-        .find(ticket_key)
-        .ok_or_else(|| "minted url missing ticket=".to_string())?;
-    let rest = &url[idx + ticket_key.len()..];
-    let ticket = rest
-        .split('&')
-        .next()
-        .unwrap_or("")
-        .to_string();
-    if ticket.is_empty() {
-        return Err("empty ticket".into());
-    }
-    // Remove ticket from query, keep native_dial
-    let without = if url.contains(&format!("&ticket={}", ticket)) {
-        url.replace(&format!("&ticket={}", ticket), "")
-    } else if url.contains(&format!("?ticket={}", ticket)) {
-        // ticket only param unlikely
-        url.replace(&format!("?ticket={}", ticket), "?")
-    } else {
-        url.replace(&format!("ticket={}", ticket), "")
-    };
-    let without = without.replace("?&", "?").trim_end_matches('?').to_string();
-    Ok((without, ticket))
 }

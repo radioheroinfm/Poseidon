@@ -26,19 +26,33 @@ if ! curl -sf -o /dev/null http://127.0.0.1:5174/; then
   echo "Starting Hermes vite on 127.0.0.1:5174 ..."
   (
     cd "$HERMES_DESKTOP"
-    # Prefer npm run dev:renderer from package.json
-    npm run dev:renderer
+    exec npm run dev:renderer
   ) &
   VITE_PID=$!
-  trap 'kill $VITE_PID 2>/dev/null || true' EXIT
+  cleanup_vite() {
+    pkill -TERM -P "$VITE_PID" 2>/dev/null || true
+    kill -TERM "$VITE_PID" 2>/dev/null || true
+    wait "$VITE_PID" 2>/dev/null || true
+  }
+  trap cleanup_vite EXIT INT TERM
   echo "Waiting for Vite..."
+  VITE_READY=0
   for i in $(seq 1 60); do
+    if ! kill -0 "$VITE_PID" 2>/dev/null; then
+      echo "ERROR: Vite process exited prematurely"
+      exit 1
+    fi
     if curl -sf -o /dev/null http://127.0.0.1:5174/; then
       echo "Vite is up"
+      VITE_READY=1
       break
     fi
     sleep 1
   done
+  if [[ "$VITE_READY" -ne 1 ]]; then
+    echo "ERROR: Vite did not become ready on http://127.0.0.1:5174/ within 60s"
+    exit 1
+  fi
 else
   echo "Vite already running on 5174"
 fi

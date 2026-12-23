@@ -159,8 +159,7 @@ pub fn validate_dial(
     }
     match allowed_port {
         None => {
-            // Soft: allow first dial on loopback (renderer race before mint side-effect)
-            log::warn!("validate_dial: no allowed_port yet; accepting loopback port {}", port);
+            return Err("no gateway port announced yet".into());
         }
         Some(p) if p != port => {
             return Err(format!("port {} is not the announced gateway port {}", port, p))
@@ -214,24 +213,91 @@ pub fn normalize_dial(url: &str, protocols: &[String]) -> (String, Vec<String>) 
     (dial_url, protos)
 }
 
-/// Split a minted URL into (dial url without ticket, ticket).
-pub fn parse_ticket_url(full: &str) -> Result<(String, String), String> {
-    let ticket_key = "ticket=";
-    let idx = full
-        .find(ticket_key)
-        .ok_or_else(|| "minted url missing ticket=".to_string())?;
-    let rest = &full[idx + ticket_key.len()..];
-    let ticket = rest.split('&').next().unwrap_or("").to_string();
-    if ticket.is_empty() {
-        return Err("empty ticket".into());
-    }
-    let without = if full.contains(&format!("&ticket={}", ticket)) {
-        full.replace(&format!("&ticket={}", ticket), "")
-    } else {
-        full.replace(&format!("ticket={}", ticket), "")
+/// Split a URL into (base_and_path, optional_query, optional_fragment).
+fn split_url_parts(full: &str) -> (&str, Option<&str>, Option<&str>) {
+    let (without_frag, frag) = match full.find('#') {
+        Some(i) => (&full[..i], Some(&full[i + 1..])),
+        None => (full, None),
     };
-    let without = without.replace("?&", "?").trim_end_matches('?').to_string();
-    Ok((without, ticket))
+    let (base, query) = match without_frag.find('?') {
+        Some(i) => (&without_frag[..i], Some(&without_frag[i + 1..])),
+        None => (without_frag, None),
+    };
+    (base, query, frag)
+}
+
+/// Split a minted URL into (dial url without exact `ticket` query param, ticket value).
+pub fn parse_ticket_url(full: &str) -> Result<(String, String), String> {
+    let (base, query, frag) = split_url_parts(full);
+    let q = query.ok_or_else(|| "minted url missing ticket=".to_string())?;
+    let mut ticket: Option<String> = None;
+    let mut kept: Vec<&str> = Vec::new();
+    for pair in q.split('&') {
+        if pair.is_empty() {
+            continue;
+        }
+        let (key, val) = match pair.split_once('=') {
+            Some((k, v)) => (k, v),
+            None => {
+                kept.push(pair);
+                continue;
+            }
+        };
+        if key == "ticket" {
+            if val.is_empty() {
+                return Err("empty ticket".into());
+            }
+            if ticket.is_none() {
+                ticket = Some(val.to_string());
+            }
+        } else {
+            kept.push(pair);
+        }
+    }
+    let ticket = ticket.ok_or_else(|| "minted url missing ticket=".to_string())?;
+    let mut out = base.to_string();
+    if !kept.is_empty() {
+        out.push('?');
+        out.push_str(&kept.join("&"));
+    }
+    if let Some(f) = frag {
+        out.push('#');
+        out.push_str(f);
+    }
+    Ok((out, ticket))
+}
+
+/// Redact any exact `ticket=` query parameter values before logging a URL.
+pub fn redact_url_tickets(full: &str) -> String {
+    let (base, query, frag) = split_url_parts(full);
+    let Some(q) = query else {
+        return full.to_string();
+    };
+    let mut changed = false;
+    let parts: Vec<String> = q
+        .split('&')
+        .filter(|p| !p.is_empty())
+        .map(|pair| match pair.split_once('=') {
+            Some(("ticket", _)) => {
+                changed = true;
+                "ticket=<redacted>".to_string()
+            }
+            _ => pair.to_string(),
+        })
+        .collect();
+    if !changed {
+        return full.to_string();
+    }
+    let mut out = base.to_string();
+    if !parts.is_empty() {
+        out.push('?');
+        out.push_str(&parts.join("&"));
+    }
+    if let Some(f) = frag {
+        out.push('#');
+        out.push_str(f);
+    }
+    out
 }
 
 fn connect_tcp(host: &str, port: u16) -> Result<TcpStream, String> {
@@ -523,8 +589,8 @@ mod tests {
         assert!(validate_dial("ws://127.0.0.1:1@evil.com:55057/api/ws", &p, Some(55057)).is_err());
         // wrong announced port still rejected
         assert!(validate_dial("ws://127.0.0.1:8080/api/ws", &p, Some(55057)).is_err());
-        // soft: first loopback dial with allowed_port=None is accepted (renderer race)
-        assert!(validate_dial("ws://127.0.0.1:55057/api/ws", &p, None).is_ok());
+        // unannounced port must be rejected (no loopback race bypass)
+        assert!(validate_dial("ws://127.0.0.1:55057/api/ws", &p, None).is_err());
         // wrong path
         assert!(validate_dial("ws://127.0.0.1:55057/api/other", &p, Some(55057)).is_err());
         assert!(validate_dial("ws://127.0.0.1:55057/", &p, Some(55057)).is_err());
@@ -549,6 +615,27 @@ mod tests {
         assert_eq!(url, "ws://127.0.0.1:5/api/ws?native_dial=u");
         assert_eq!(t, "TKT");
         assert!(parse_ticket_url("ws://127.0.0.1:5/api/ws").is_err());
+        // Must not match substring keys like `myticket=`
+        assert!(parse_ticket_url("ws://127.0.0.1:5/api/ws?myticket=NOPE").is_err());
+        // Ticket as sole parameter leaves clean URL
+        let (only_url, only_t) =
+            parse_ticket_url("ws://127.0.0.1:5/api/ws?ticket=ONLY").unwrap();
+        assert_eq!(only_url, "ws://127.0.0.1:5/api/ws");
+        assert_eq!(only_t, "ONLY");
+        // Fragment preserved and duplicate ticket stripped
+        let (dup_url, dup_t) =
+            parse_ticket_url("ws://127.0.0.1:5/api/ws?ticket=T1&a=1&ticket=T2#frag").unwrap();
+        assert_eq!(dup_url, "ws://127.0.0.1:5/api/ws?a=1#frag");
+        assert_eq!(dup_t, "T1");
+        // Redaction hides exact ticket param without touching unrelated params
+        assert_eq!(
+            redact_url_tickets("ws://127.0.0.1:5/api/ws?native_dial=u&ticket=SECRET#x"),
+            "ws://127.0.0.1:5/api/ws?native_dial=u&ticket=<redacted>#x"
+        );
+        assert_eq!(
+            redact_url_tickets("ws://127.0.0.1:5/api/ws?myticket=KEEP"),
+            "ws://127.0.0.1:5/api/ws?myticket=KEEP"
+        );
     }
 
     // ---- loopback fake gateway -------------------------------------------

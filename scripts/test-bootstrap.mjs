@@ -234,3 +234,52 @@ test('installing twice is a no-op', () => {
   vm.runInContext(SRC, w.sandbox);
   assert.equal(w.sandbox.WebSocket, first);
 });
+
+test('getConnection and getConnectionFor share snake_case normalization', async () => {
+  const w = makeWorld();
+  const origInvoke = w.sandbox.__TAURI_INTERNALS__.invoke;
+  w.sandbox.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
+    if (cmd === 'get_connection') {
+      return {
+        state: 'ready',
+        kind: 'local',
+        api_origin: 'http://127.0.0.1:55057',
+        connection_id: 'conn-1',
+        auth_mode: 'native',
+      };
+    }
+    return origInvoke(cmd, args);
+  };
+  const a = await w.sandbox.hermesDesktop.getConnection();
+  const b = await w.sandbox.hermesDesktop.getConnectionFor();
+  assert.deepEqual(a, b);
+  assert.equal(a.baseUrl, 'http://127.0.0.1:55057');
+  assert.equal(a.apiOrigin, 'http://127.0.0.1:55057');
+  assert.equal(a.connectionId, 'conn-1');
+  assert.equal(a.token, '');
+});
+
+test('getBootProgress does not trigger get_connection when not ready', async () => {
+  const w = makeWorld();
+  const origInvoke = w.sandbox.__TAURI_INTERNALS__.invoke;
+  const seen = [];
+  w.sandbox.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
+    seen.push(cmd);
+    if (cmd === 'get_boot_progress') {
+      return { phase: 'ensure', ready: false, detail: 'waiting', percent: 30 };
+    }
+    return origInvoke(cmd, args);
+  };
+  const prog = await w.sandbox.hermesDesktop.getBootProgress();
+  assert.equal(prog.ready, false);
+  assert.equal(prog.phase, 'ensure');
+  assert.ok(!seen.includes('get_connection'), 'getBootProgress must not call get_connection');
+  assert.equal(
+    w.sandbox.hermesDesktop.settings,
+    w.sandbox.hermesDesktop.desktop.settings,
+  );
+  assert.equal(
+    w.sandbox.hermesDesktop.sanitizeWorkspaceCwd,
+    w.sandbox.hermesDesktop.desktop.sanitizeWorkspaceCwd,
+  );
+});
